@@ -1,0 +1,251 @@
+
+
+```{r Datos, include=FALSE}
+Datos <- read.csv("C:/Users/José Jorge/Documents/seminario-de-estadisitica_tarea_1/tarea1/Preg1A.csv") #Importamos los datos
+head(Datos)
+summary(Datos)
+str(Datos)
+Datos$sex <- as.factor(Datos$sex) #Volvemos factor la variable sex
+
+#bpsystol = presión arterial sistólica
+#bmi = índice de masa corporal
+
+```
+Para este estudio se presenta la información de la sección pasada, nuevament se desea analizar si existe una asociación entre la presión arterial sistólica (bpsystool) y el índice de masa corporal (bmi), en presencia de las covariables sexo (sex) y edad (age), en particular, si es posible observar que tener un índice de masa corporal alto se asocia con una alta presión arterial sistólica.  
+
+``` {r Selección Modelo, include = FALSE}
+
+# Mallas de transformaciones
+
+# Polinomios
+malla_poly=seq(from = 1, to = 5, by = 1) #Explora polinomios del 1 al 5
+
+
+# Potencias
+malla_pot = seq(-3, 3, by=.5) #Explora posible potencias, -3, -2.5, -2, -1.5, ... , 2, 2.5, 3
+
+
+# Construimos las posibles opciones para bmi
+Poli_bmi = cbind("poly", malla_poly, "bmi")
+Pot_bmi  = cbind("pot",  malla_pot,  "bmi")
+
+# Construimos todas las posibles opciones para age
+Poli_age = cbind("poly", malla_poly, "age")
+Pot_age  = cbind("pot",  malla_pot,  "age")
+
+#Unir las opciones
+Comp_bmi = rbind(Poli_bmi, Pot_bmi)
+Comp_age = rbind(Poli_age, Pot_age)
+
+
+#Distribuciones y ligas que vamos a explorar
+Distribuciones = c("gaussian", "Gamma", "inverse.gaussian")
+FunLigas = c("identity", "log", "inverse", "1/mu^2")
+
+
+#Preparar listas
+
+ModelList = list()
+AICList = c()
+BICList = c()
+FormList = c()
+
+index = 0 #contador
+
+
+#Recorre cada opción en Comp_bmi
+for(i in 1:nrow(Comp_bmi)){
+  
+  # ---- Transformación BMI ----
+  if(Comp_bmi[i,1] == "poly"){
+    bmi_term = paste0("poly(bmi,", Comp_bmi[i,2], ", raw=TRUE)")
+  } else {
+    if(Comp_bmi[i,2] == 0){
+      bmi_term = "log(bmi)"
+    } else {
+      bmi_term = paste0("I(bmi^(", Comp_bmi[i,2], "))")
+    }
+  }
+  
+  for(j in 1:nrow(Comp_age)){ #Recorre cada opción en Comp_age
+    
+    #Busca la transformación correcta
+    if(Comp_age[j,1] == "poly"){
+      age_term = paste0("poly(age,", Comp_age[j,2], ", raw=TRUE)")
+    } else {
+      if(Comp_age[j,2] == 0){ #Si es 0, aplicamos logaritmo
+        age_term = "log(age)"
+      } else { #Si no es cero, aplicamos el exponente
+        age_term = paste0("I(age^(", Comp_age[j,2], "))")
+      }
+    }
+    
+    # Aplica el modelo
+    formstring = paste0("bpsystol ~ ", bmi_term, " + ", age_term, " + sex")
+    form = as.formula(formstring)
+    
+    for(d in 1:length(Distribuciones)){ #Itera sobre cada distribución y liga
+      for(l in 1:length(FunLigas)){
+        
+        if(FunLigas[l] == "1/mu^2"){
+          if(Distribuciones[d] == "inverse.gaussian"){
+            
+            index = index + 1
+            Dist = get(Distribuciones[d])
+            
+            mod = glm(form, data=Datos,
+                      family = Dist(link=FunLigas[l]))
+            
+            ModelList[[index]] = mod
+            AICList[index] = AIC(mod)
+            BICList[index] = BIC(mod)
+            FormList[index] = formstring
+          }
+          
+        } else {
+          
+          index = index + 1
+          Dist = get(Distribuciones[d])
+          
+          mod = glm(form, data=Datos,
+                    family = Dist(link=FunLigas[l]))
+          
+          ModelList[[index]] = mod
+          AICList[index] = AIC(mod)
+          BICList[index] = BIC(mod)
+          FormList[index] = formstring
+        }
+      }
+    }
+  }
+}
+
+MinAIC = which.min(AICList) #Busca cual tuvo el menor AIC
+ModMinAIC = ModelList[[MinAIC]]
+
+summary(ModMinAIC) #Podemos ver la forma matemática del modelo con menor AIC
+ModMinAIC$family #Distribución y liga del modelo con menor AIC
+#Se tiene distribución normal y liga identidad
+AICList[MinAIC] 
+BICList[MinAIC]
+FormList[MinAIC] 
+
+
+```
+Se está realizando un contraste en el método, en este caso se ajustará un modelo de regresión generalizado, donde buscaremos modelar nuestra variable de interés (bpsystol), a nuestras covariables: índice de masa corporal, edad y sexo. Es decir buscamos modelar $\mathbb{E}(bpsystol|bmi,sex,age)$.
+
+Se explorarán diferentes modelos lineales generalizados comúnmente usados cuando la variable dependiente es continua, como aquellos donde podemos asumir alguna de las siguientes distribuciones:
+
+  1. Gamma. 
+  2. Normal. 
+  3. Inversa Gaussiana. 
+
+Por simplicidad se considerará que no hay alguna interacción entre las covariables del modelo, y se tomarán en cuenta distintas transformaciones a nuestras covariables continuas, es decir, bmi y edad. 
+
+Mediante un algoritmo de aprendizaje estadístico, se automatizó el proceso para seleccionar el mejor modelo entre todas las posibilidades existentes que resultan de la combinación de las distribuciones, función liga (identidad, logaritmo, inversa y $1/\mu^2$), las transformaciones polinómicas y de potencia a las variables 'bmi' y 'age'. Para comparar dichos modelos y poder seleccionar el mejor de ellos, se usó el criterio AIC y se seleccionó el modelo con menor AIC.
+
+Después de explorar las diferentes posibilidades, se concluyó que el GLM con menor AIC tiene función liga identidad, y distribución normal, con variable "bmi" elevada a la potencia $-\frac{1}{2}$, y una transformación polinómica de tercer grado para la variable 'age'. Es decir, nuestro modelo queda de la siguiente forma.  
+
+\begin{center}
+$\mathbb{E}(\text{bpsystol}) = \beta_0 + \beta_1 \cdot bmi^{-0.5} + \beta_2 \cdot age + \beta_3 \cdot age^2 + \beta_4 \cdot age^3 + \beta_5 \mathbb{1}(sex = 2)$
+\vspace{0.3cm}
+\end{center}
+
+
+
+```{r verificar supuestos, include=FALSE}
+set.seed(236)
+
+glmres <- simulateResiduals(fittedModel = ModMinAIC) 
+#Se realizará verificación de supuestos usando la librería DHARMA
+X11()
+plot(glmres)
+#Estamos usando la liga y la distribución correcta, y la linealidad en el modelo se ve bien
+#Falta verificar linealidad para cada covariable
+plotResiduals(glmres, Datos$bmi)
+plotResiduals(glmres, Datos$age) #Para ambas covariables linealidad se ve bien
+
+bptest(ModMinAIC) #verificar homocedasticidad
+#No se rechaza H0, no tenemos evidencia en contra de homocedasticidad
+```
+
+Se realizaron las pruebas de bondad de ajuste para este modelo ajustado, presentamos los resultados en la siguiente tabla:
+
+| Kolmogorov-Smirnov Test (p-valor) | Dispersion Test (p-valor) | Breusch-Pagan Test (p-valor) |
+| :---: | :---: | :---: |
+| 0.47406 | 0.904 | 0.1 |
+
+Gráfica (Residual vs Predicted): No se detectan problemas significativos.  
+Gráfica variable 'bmi' (Residual vs Predicted): No se detectan problemas significativos.  
+Gráfica variable 'age' (Residual vs Predicted): No se detectan problemas significativos.
+
+No se rechazan nuestras hipótesis nulas en todos los casos, por lo que no tenemos evidencia en contra de homocedasticidad, haber seleccionado la función liga correcta o normalidad.
+
+De lo anterior, con ayuda de la paquetería DHARMA se concluyó que el modelo con menor AIC satisface los supuestos. 
+
+``` {r pregunta investigación, include = FALSE}
+#¿A mayor valor de IMC, tenemos mayor presión sistólica?
+#Tenemos la función liga creciente, y la transformación de la x es decreciente, por lo tanto buscamos
+#que nuestra b1 sea negativa
+
+K=matrix(c(0,1,0,0,0,0), ncol=6, nrow=1, byrow=TRUE) #fija a b1
+m=c(0) 
+summary(glht(ModMinAIC, linfct=K, rhs=m, alternative = "less"), test=Chisqtest()) 
+```
+Con el modelo ajustado, se realiza la siguiente prueba de hipótesis: La hipótesis nula indicaría que un BMI alto no se asocia con una mayor presión arterial sistólica, o incluso la disminuye, mientras que la hipótesis alternativa establece que un BMI alto se asocia con una mayor presión arterial sistólica).
+
+Lo anterior debe aplicar para una persona de cualquier edad y sexo, por lo que necesitamos saber si existe una relación creciente entre la variable dependiente, y la covariable 'bmi'. Como la función liga es creciente (identidad) y nuestra transformación a la variable 'bmi' es decreciente ($bmi^{-0.5}$), realizaremos la siguiente prueba de hipótesis:  
+
+\begin{center}
+$H_0: \beta_1 \geq 0 \quad \text{vs} \quad H_a: \beta_1 < 0$
+
+\vspace{0.3cm}
+
+\end{center}
+
+Con un $p$-valor de $6.1985e^{-21}$ se rechaza $H_0$ por lo que concluimos que $\beta_1 < 0$, es decir, tenemos evidencia a favor de que para una persona de cualquier edad y sexo, se asocia un incremento en la presión sistólica con el incremento en el índice de masa corporal. 
+
+A continuación, de manera complementaria se presentan dos gráficas separadas por sexo, para resumir la estimación puntual asociada a la relación entre bpsystol y bml.  
+
+```{r edad vs sexo, echo=FALSE, message=FALSE, warning=FALSE}
+# Secuencia de BMI
+bmi_seq <- seq(min(Datos$bmi), max(Datos$bmi), length.out = 100)
+
+# Valores fijos
+edades <- c(30, 45, 65)
+sexos <- levels(Datos$sex)
+
+# Crear todas las combinaciones
+newdata <- expand.grid(
+  bmi = bmi_seq,
+  age = edades,
+  sex = sexos
+)
+
+newdata$pred <- predict(ModMinAIC, newdata = newdata, type = "response")
+
+#crear gráficos
+ggplot(newdata, aes(x = bmi, y = pred, color = as.factor(age))) +
+  geom_line(size = 1) +
+  facet_wrap(~ sex) +
+  labs(
+    title = "Relación estimada entre bpsystol y BMI",
+    x = "BMI",
+    y = "bpsystol esperado",
+    color = "Edad"
+  ) +
+  theme_minimal() +
+  theme(legend.position = "right", plot.title = element_text(hjust = 0.5, size = 12), plot.subtitle = element_text(hjust = 0.5, size = 10))
+```
+Estas curvas representan a la estimación puntual de $\mu = \mathbb{E}(bpsystol \,  |\, bmi,sex,age)$ y podemos ver que cada una de ellas representa un sexo distinto, del lado izquierdo representa al sexo masculino, y del lado derecho al sexo femenino. Podemos observar intuitivamente que tal y como concluimos después de nuestra última prueba de hipótesis, a mayor nivel de índice de masa corporal, mayor presión sistólica. Podemos observar que la edad también es un valor significativo, dado que influye en la estimación de los niveles de presión sistólica, pues podemos ver un aumento claro en la presión, a mayor edad de la persona, aunque las curvas para las personas de 45 años y las de 65 están muy juntas, por lo que suponemos que la presión tiende a estabilizarse desde de la edad 45, mientras que la diferencia para las personas de edad 45 y 30 es muy marcada. Además, podemos ver una diferencia clara en el sexo, lo que nod da sospecha que los hombres tienden a tener una presión sistólica más elevada que las de las mujeres para cualquier edad e índice de masa corporal.
+
+Al observar los resultados, destacan tres hallazgos principales:
+
+El impacto del índice de masa corporal: Se confirma visualmente que, a medida que aumenta el índice de masa corporal (BMI), la presión sistólica también sube. Esto coincide perfectamente con los resultados de nuestras pruebas estadísticas previas; la edad influye notablemente en la presión, existe un salto muy marcado entre los 30 y los 45 años, sin embargo, a partir de los 45 años la presión parece estabilizarse, ya que las curvas de 45 y 65 años se muestran muy cercanas entre sí; finalmente, pareciera que existe una diferencia clara entre hombres y mujeres (paneles izquierdo y derecho). Para cualquier edad o nivel de masa corporal, los hombres tienden a registrar niveles de presión sistólica más elevados que las mujeres.  
+
+En conclusión, se puede asociar un aumento en el índice de masa corporal con una mayor presión sistólica. Parece ser que los hombres en promedio tienen la presión sistólica más elevada que las mujeres y se sugiere que la edad también es un factor importante, ya que las personas de mayor edad, en promedio tienen la presión sistólica más elevada. 
+
+Estos resultados son intercambiables con los que planteamos en la sección anterior, aún cuando tenemos un componente sistemático diferente, los resultados apuntan a las mismas conclusiones, esto nos podría indicar que en este caso, una regresión multinomial era más eficiente, pues, por el principio de parsimonía, tener un modelo más simple y que sea efectivo es mucho mejor que complicarnos con más términos que no podremos interpretar después, los modelos aún así, siguen siendo similares y es únicamente el componente sistemático el que cambia, estos cambios pudieron haberse realizado desde una Regresión Lineal Múltiple, pero como comentamos, no era necesario.
+
+
+

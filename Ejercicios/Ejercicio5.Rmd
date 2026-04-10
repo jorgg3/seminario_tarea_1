@@ -1,0 +1,266 @@
+
+La base de datos presenta información sobre el interés de aplicar a una maestría o un doctorado (apply: unlikely, somewhat likely, very likely) de una muestra de 400 estudiantes de universidad. El interés es identificar si entre los factores que definen este interés están: el tipo de universidad (public: publica 1, privada 0), si alguno de los padres estudió un posgrado (pared: 1 sí, 0 no) y el promedio actual en sus estudios universitarios (gpa).
+
+```{r Preparar Datos, include=FALSE}
+Datos <- read.csv("C:/Users/José Jorge/Documents/seminario-de-estadisitica_tarea_1/tarea1/Preg5.csv")
+summary(Datos)
+str(Datos)
+
+#Convertir variables a factor y renombrar sus niveles
+Datos$apply <- factor(Datos$apply, levels = c("unlikely", "somewhat likely", "very likely"))
+Datos$public <- factor(Datos$public, levels = c(0,1), labels = c("privada", "publica"))
+Datos$pared <- factor(Datos$pared, levels = c(0,1), labels = c("no", "yes"))
+str(Datos) #verificar que estén bien transformadas los factores
+summary(Datos)
+```
+\vspace{0.5 cm}
+
+Al explorar los datos podemos observar que la calificación promedio de los estudiantes es de 3, y el máximo es de 4 por lo que puede estar en una escala distinta a la forma de calificar en México. La mayoría no tiene padres con estudios de posgrado, y vienen de escuela privada. También se tiene una mayor cantidad de estudiantes desinteresados en aplicar a un posgrado, siendo 220 de los 400 estudiantes los que no tienen en mente este grado de estudios.
+
+\vspace{0.5 cm}
+
+Para visualizar los datos, realicemos una gráfica de barras separando por tipo de universidad.
+
+```{r grafica, echo=FALSE}
+freq <- Datos %>%
+  group_by(public, pared, apply) %>%
+  summarise(n = n(), .groups = "drop") %>%
+  group_by(public, pared) %>%
+  mutate(prop = n / sum(n))
+
+# Gráfico de barras agrupadas
+plot_univ <- ggplot(freq, aes(x = pared, y = prop, fill = apply)) +
+  geom_bar(stat = "identity", position = position_dodge(width = 0.8), width = 0.7, color = "gray30") +
+  geom_text(
+    aes(label = scales::percent(prop, accuracy = 1)),
+    position = position_dodge(width = 0.8),
+    vjust = -0.5, size = 4
+  ) +
+  facet_grid(. ~ public) +  # Divide el gráfico por tipo de universidad
+  scale_y_continuous(labels = percent_format(accuracy = 1)) +
+  scale_fill_brewer(palette = "Set2") +
+  labs(
+    title = "Proporción del interés según tipo de universidad y posgrado de los padres",
+    x = "Posgrado de los padres",
+    y = "Proporción",
+    fill = "Tipo de interés"
+  ) +
+  theme_minimal(base_size = 13) +
+  theme(
+    plot.title = element_text(face = "bold", size = 15),
+    axis.text.x = element_text(size = 11),
+    axis.text.y = element_text(size = 11),
+    legend.position = "top",
+    legend.title = element_text(face = "bold"),
+    panel.grid.minor = element_blank(),
+    panel.grid.major.x = element_blank()
+  )
+
+plot_univ
+```
+Este gráfico permite una mejor interpretación de nuestra base de datos. Se observa un predominio del desinterés por aplicar a un posgrado, cuando no se tiene algún padre con posgrado, tanto en universidades públicas como privadas, sin embargo, cuando alguno de los padres tiene estudios de posgrado, en las universidades privadas el desinterés disminuye, y la mayoría se muestra un tanto interesados ("somewhat likely"), aunque en universidades públicas este desinterés sigue siendo el que más predomina aún cuando sí se tienen padres con posgrado, ya no es tan hegemónico como cuando ninguno de los padres tiene estudios de posgrado, bajando 11% respecto a no tener padres con maestría o doctorado.
+
+El sector con mayor estudiantes totalemente interesados (very likely) en realizar estudios de maestría o doctorado, son aquellos estudiantes de universidad pública cuyos padres tienen dichos estudios $(23\%)$. Estos resultados podrían mostrar una posible influencia directa de los grados de estudio de los padres, con el de sus hijos.  
+
+\vspace{0.5 cm}
+
+Recordemos que tenemos una tercer variable, que es el promedio de los estudiantes, realicemos un boxplot para observar dichos datos.
+
+```{r boxplot, echo=FALSE}
+bp <- ggplot(Datos, aes(x = apply, y = gpa)) +  geom_boxplot() + #Hacer el boxplot
+  geom_jitter(width = 0.1, alpha = 0.6) +  # Agregamos puntos para ver la dispersión
+  labs(title = "Distribución del promedio actual del estudiante por el tipo de interés",
+       x = "Interés en aplicar", y = "Promedio actual") +
+  theme_minimal()
+
+bp
+```
+El box-plot nos permite observar esta mayor concentración de estudiantes en el grupo de personas sin ningún interés en cursar un posgrado, como se mencionó previamente. Los grupos "unlikely" y "somewhat likely" tienen una mediana muy cercana a 3. En el caso del grupo "very likely", sus cuartiles, están por encima de los dos grupos, sobre todo el primer cuartil está significativamente por encima de los otros dos grupos, por lo que aparentemente los estudiantes con mejor promedio son los que tienden a mostrar más interés en un posgrado, pero dado el traslape de los 3 grupos, esperaremos a realizar pruebas de hipótesis para sacar conclusiones.
+
+```{r modelos_multinomial, include=FALSE}
+#Ajustar modelos con interacciones
+fit_comp <- vglm(apply ~ gpa * public * pared,
+                 family = multinomial(refLevel = "unlikely"),
+                 data = Datos)
+
+#Ajustar modelo sin interacciones
+fit_no_int <- vglm(apply ~ gpa + public + pared,
+                family = multinomial(refLevel = "unlikely"),
+                data = Datos)
+
+#Ajustar modelo sin variables
+fit_no_var <- vglm(apply ~ 1,
+                family = multinomial(refLevel = "unlikely"),
+                data = Datos)
+
+summary(fit_comp)
+summary(fit_no_int)
+summary(fit_no_var)
+
+anova(fit_comp, fit_no_int, type = "I")
+AIC(fit_comp)
+AIC(fit_no_int)
+```
+
+Para empezar a analizar que variables e interacciones son estadísticamente significativas, se ajustó un modelo multinomial considerando todas las posibles interacciones, y se ajustó otro modelo multinomial que incluye las tres covariables pero sin considerar interacciones.
+
+El modelo completo se ve de la siguiente forma:
+
+
+$$ \log(\frac{\pi_i}{\pi_1}) = \beta_0^{(i)} + \beta_1^{(i)} \cdot gpa + \beta_2^{(i)} \cdot \mathbf{1}(public = publica) + \beta_3^{(i)} \cdot \mathbf{1}(pared = yes) \\
+
++ \beta_4^{(i)} \cdot gpa \cdot \mathbf{1}(public = publica) + \beta_5^{(i)} \cdot gpa \cdot \mathbf{1}(pared = yes) \\
+
+ + \beta_6^{(i)} \cdot \mathbf{1}(public = publica) \cdot \mathbf{1}(pared = yes) \\
+ + \beta_7^{(i)} \cdot gba \cdot \mathbf{1}(public = publica) \cdot \mathbf{1}(pared = yes)$$
+
+El modelo sin interacciones se ve de la siguiente forma:
+
+$$\log(\frac{\pi_i}{\pi_1}) = \beta_0^{(i)} + \beta_1^{(i)} \cdot gpa + \beta_2^{(i)} \cdot \mathbf{1}(public = publica) + \beta_3^{(i)} \cdot \mathbf{1}(pared = yes)$$
+
+Para decidir con cual modelo trabajar, utilizaremos la función $\text{anova()}$, esta función nos realiza una prueba de hipótesis, que contrasta lo siguiente:
+$$H_0:\text{Es plausible utilizar el modelo reducido} \hspace{0.5 cm} \text{vs.} \hspace{0.5 cm}  H_a:\text{El modelo completo aporta información significativa}$$
+Se obtuvo el siguiente p-value: 0.12
+
+Por lo tanto, no se rechaza $H_0$ y no existe evidencia estadística suficiente para afirmar que las interacciones mejoran el modelo, por lo que optamos por usar el modelo sin interacciones.
+
+Además de ello, usando el criterio AIC también se confirma que usar el modelo sin interacciones es mejor, se presentan los AIC de cada modelo en la siguiente tabla:
+
+
+| AIC modelo con interacciones | AIC modelo sin interacciones |
+| :---: | :---: |
+| 733.2 | 730 |  
+
+Trataremos de ajustar ahora modelos ordinales proporcionales y no proporcionales, en búsqueda de alguna mejora en nuestros modelos
+
+``` {r fit_modelos_ordinales, include = FALSE}
+#Ajustar modelos logísticos acumulativos
+
+#Ajusta el modelo de probabilidades no proporcionales
+fit_no_prop <- vglm(apply ~ gpa + public + pared,
+                family = cumulative(parallel = FALSE),
+                data = Datos)
+
+#Ajusta el modelo de probabilidades proporcionales
+fit_si_prop <- vglm(apply ~ gpa + public + pared,
+                family = cumulative(parallel = TRUE),
+                data = Datos)
+
+
+summary(fit_no_prop)
+summary(fit_si_prop)
+
+#Pruebas F asociada a la tabla anova para ambos modelos
+anova(fit_no_var, fit_no_prop, test = "LR", type = "I")
+anova(fit_no_var, fit_si_prop, test = "LR", type = "I")
+
+#Dado que el modelo que supone proporcionalidad está anidado en el otro, realicemos una anova()
+anova(fit_no_prop, fit_si_prop, type = "I")
+AIC(fit_no_prop)
+AIC(fit_si_prop)
+
+```
+
+En el caso del modelo sin probabilidad proporcional, se ve de la siguiente manera:
+
+$$\log(\frac{\mathbb{P}[Y\leq{}j]}{1-\mathbb{P}[Y\leq j]})=\beta_0^{(j)}+\beta_1^{(j)}\cdot gpa+\beta_2^{(j)}\cdot \mathbf{1}(public = publica)+\beta_3^{(j)}\cdot \mathbf{1}(pared = yes)\hspace{.95 cm}\forall{}j\in\{1,2\}$$
+
+Y con probabilidad proporcional, tenemos el siguiente modelo:
+
+$$\log(\frac{\mathbb{P}[Y\leq{}j]}{1-\mathbb{P}[Y\leq j]})=\beta_0^{(j)}+\beta_1\cdot gpa+\beta_2\cdot \mathbf{1}(public = publica)+\beta_3\cdot \mathbf{1}(pared = yes)\hspace{.95 cm}\forall{}j\in\{1,2\}$$
+Realizaremos otra vez, una prueba de hipótesis para tratar de quedarnos con el modelo reducido, es decir, el modelo con probabilidades proporcionales, nuevamente con ayuda de la función $\text{anova()}$, cuyas hipótesis se mencionaron previamente.
+
+Se obtuvo el siguiente p-value: 0.26 
+
+Por lo que nuevamente no hay evidencia significativa para afirmar que el modelo sin probabilidades proporcionales es mejor, que el modelo con probabilidades condicionales.  
+
+Usando el criterio AIC también se confirma lo anterior, se presentan los AIC de cada modelo en la siguiente tabla:
+
+
+| AIC modelo con interacciones | AIC modelo sin interacciones |
+| :---: | :---: |
+| 729 | 727 |
+
+Basandonos en el criterio AIC, el modelo acumulativo es el mejor, ya que su AIC es el más pequeño de los 4 modelos previamente ajustados.
+
+``` {r 5.5, include = FALSE}
+#nos quedamos con el modelo fit_si_prop
+summary(fit_si_prop)
+
+#Responder la pregunta del ejercicio
+#Analizar si 'gpa' es significativo
+K=matrix(c(0,0,1,0,0), ncol=5, nrow=1, byrow=TRUE)
+
+m=c(0)
+
+summary(glht(fit_si_prop, linfct=K, rhs=m), test=Chisqtest()) #p-value = 0.01903
+#Estimate = -0.6158
+
+#Analizar si 'public' es significativo
+K=matrix(c(0,0,0,1,0), ncol=5, nrow=1, byrow=TRUE)
+
+m=c(0)
+
+summary(glht(fit_si_prop, linfct=K, rhs=m), test=Chisqtest()) #p-value = 0.839
+
+#Analizar si 'pared' es significativo
+K=matrix(c(0,0,0,0,1), ncol=5, nrow=1, byrow=TRUE)
+
+m=c(0)
+
+summary(glht(fit_si_prop, linfct=K, rhs=m), test=Chisqtest()) #p-value = 9.515e-05
+#Estimate = -1.0477
+```
+
+Con ayuda de $\text{glht()}$ haremos pruebas de hipótesis para analizar cual de nuestras variables son estadísticamente significativa, dichas pruebas contrastan las siguientes hipótesis
+$$H_0:\beta_i = 0 \hspace{0.5 cm} \text{vs.} \hspace{0.5 cm}  H_a:\beta_i \neq {0}$$
+
+Se realiza la prueba anterior para los betas asociados a las variables 'gpa', 'public' y 'pared', obteniendo los siguiente p-values:
+
+| gpa | public | pared |
+| :---: | :---: | :---: |
+| 0.01903 | 0.839 | 9.515e-05 |
+
+Finalmente, de las pruebas anteriores tenemos que la variable 'public' no es estadísticamente significativa ya que no se rechaza que su beta sea igual a cero, y las variables 'gpa' y 'pared' se rechazó nuestra hipótesis nula, por lo que estas dos variables sí son significativas para tomar la decisión de aplicar a un posgrado o no.
+
+Se presenta una gráfica donde se observan los estudiantes de universidades privadas, con padres que cuentan con estudios de posgrado.  
+
+
+```{r grafica_final,  echo=FALSE}
+# Secuencia de GPA
+gpa_seq <- seq(2, 4, length = 100)
+
+# Data frame con variables fijas
+newdata <- data.frame(
+  gpa = gpa_seq,
+  public = "publica",   # ajusta según tus niveles
+  pared = "yes" #fijando universidad publica y pared = yes
+)
+
+# Predicciones
+pred <- predict(fit_si_prop, newdata = newdata, type = "response")
+
+# pred es una matriz: columnas = categorías de apply
+
+# Graficar
+matplot(gpa_seq, pred, type = "l", lty = 1, lwd = 2,
+        xlab = "GPA", ylab = "Probabilidad",
+        main = "Probabilidades por nivel de apply") 
+legend("bottomright",
+       legend = c("unlikely", "somewhat likely", "very likely"),
+       col = 1:ncol(pred),
+       lty = 1, lwd = 2)
+
+#Ejemplo: calcula la probabilidad de estar en y = 1,2,3 para un estudiante con promedio = 3.0, y padres estudiados
+# Crear datos
+#newdata <- data.frame(
+ # gpa = 3.5,
+  #public = c("privada", "publica"),
+  #pared = "yes"
+#)
+
+# Predecir probabilidades
+#predict(fit_si_prop, newdata = newdata, type = "response")
+```
+
+En conclusión, el promedio actual de los estudiantes es un factor que importa al momento de tomar la decisión de aplicar a maestría o doctorado, ya que en nuestros datos se observa que a mayor promedio, la probabilidad de pertenecer a categorías más altas de 'apply' se incrementa. El tipo de universidad, ya sea pública o privada, no afecta significativamente el nivel de 'apply'. Finalmente observamos que la estimación de nuestra variable 'pared' es de -1.0477, por lo que es significativa, y de hecho indica que tener padres con este grado de estudios, aumenta la probabilidad de estar más interesado en aplicar a este grado de estudios. 

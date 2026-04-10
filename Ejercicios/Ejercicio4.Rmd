@@ -1,0 +1,281 @@
+
+```{r include=FALSE}
+#Cargamos los datos y hacemos un poco de limpieza
+datos <- read.csv("C:/Users/José Jorge/Documents/seminario-de-estadisitica_tarea_1/tarea1/Preg4.csv")
+datos$city <- factor(datos$city)
+datos$age.range <- factor(datos$age.range, levels = c("15_24", "25_34" ,"35_44" ,"45_54", "55_64" ,"65_74" ,"75_84"), labels = c("15-24", "25-34" ,"35-44", "45-54", "55-64", "65-74", "75-84"))
+levels(datos$age.range)
+datos <- datos %>% mutate(tasa = cases/n)
+datos <- datos %>% mutate(logn = log(n))
+
+```
+
+
+Se realizará un análisis para identificar correlación entre la edad y la incidencia de una enfermedad viral, se trabajará con el número de casos confirmados y registrados (cases) por grupo de edad (age.range) y ciudad (city). Además contamos con el total de personas que estuvieron en riesgo de contraer dicha enfermedad (n).
+
+Como primer paso, se presenta la gráfica que presenta la relación entre la edad y la incidencia de la enfermedad, considerando que hay tres ciudades
+
+```{r echo=FALSE}
+ggplot(datos) +
+  geom_point(mapping = aes(x = age.range, y = cases/n , color = city)) +
+  labs(title = "Tasa de incidencia presentada por ciudades" , x = "Rango de edad", y = "tasa de incidencia", color = "Ciudad") +
+  
+  theme_minimal() + 
+  theme(plot.title = element_text(hjust = 0.5, size = 12), legend.position = "bottom")
+```
+<!--
+
+Considerando que la relación entre la edad y la incidencia es lo más relevante, considere para este ejercicio que la edad se toma como numérica (age.Num). Ajuste los modelos siguientes considerando la función liga logarítmica.
+
+-->
+
+```{r include=FALSE}
+#Ajustamos un Modelo Poisson. Componente lineal con interacciones entre la variable age.Num y city.
+
+fit1 <- glm(cases ~ age.Num*city + offset(logn), data = datos, family = poisson(link = "log")  )
+fit2 <- glm(cases ~ sqrt(age.Num )*city + offset(logn), data = datos, family = poisson(link ="log"))
+fit3 <- glm(cases ~ log(age.Num)*city + offset(logn), data = datos, family = poisson(link = "log"))
+fit4 <- glm.nb(cases ~ age.Num*city + offset(logn), data = datos, link = "log")
+fit5 <- glm.nb(cases ~ sqrt(age.Num )*city + offset(logn), data = datos, link = "log")
+fit6 <- glm.nb(cases ~ log(age.Num)*city + offset(logn), data = datos, link = "log")
+```
+
+```{r include=FALSE}
+#Regla de dedo para los modelos poisson:
+
+#Extraemos las devianzas y grados de libertad de cada modelo
+
+tabla_dispersion <- data.frame(
+  Modelo = c("fit1", "fit2", "fit3"),
+  Devianza_Residual = c(deviance(fit1), deviance(fit2), deviance(fit3)),
+  GL_Residuales = c(df.residual(fit1), df.residual(fit2), df.residual(fit3))
+)
+
+# Calculamos el ratio de dispersión 
+tabla_dispersion <- tabla_dispersion %>%
+  mutate(
+    Ratio_Dispersion = Devianza_Residual / GL_Residuales
+   
+  )
+
+#  Imprimimos el resultado
+print(tabla_dispersion)
+```
+
+```{r include=FALSE}
+#Haremos una comparación de los AIC de los modelos ajustados:
+
+# Generar la tabla de AIC combinando todos los modelos
+tabla_aic <- AIC(fit1, fit2, fit3, fit4, fit5, fit6)
+
+#  Ordenar los resultados de menor a mayor (el AIC más bajo es el mejor ajuste)
+tabla_aic <- tabla_aic[order(tabla_aic$AIC), ]
+
+print(tabla_aic)
+```
+
+```{r include=FALSE}
+#Veamos si el fit6 cumple los supuestos
+
+sim_fit6 <- simulateResiduals(fittedModel = fit6, n = 250)
+
+plot(sim_fit6)
+
+```
+
+```{r message=FALSE, warning=FALSE, include=FALSE}
+# Prueba de Sobredispersión 
+testDispersion(sim_fit6)
+
+# Prueba de Inflación de Ceros
+testZeroInflation(sim_fit6)
+
+# Prueba de Valores Atípicos (Outliers)
+testOutliers(sim_fit6)
+```
+Para realizar este análisis, se considero en primera instancia ajustar modelos de Poisson, con liga logarítmica, aplicando distintas transformaciones a la edad ($z = x$, $z = ln(x)$ y $z = \sqrt{x}$) sin embargo, al revisar la regla de dedo para los modelos de Poisson, se identificó que el ratio de dispersión era mucho mayor a 1, a continuación se presentan dichos resultados en una tabla:
+
+
+|Modelo|Ratio_Dispersion|
+|:----:|:--------------:|
+|$z = x$|69.27764       |
+|$z = ln(x)$|61.16313   |
+|$z = \sqrt{x}$|60.04454|
+
+Esto indica que hay una sobredispersión en los datos. Por lo tanto, se decidió ajustar modelos de Binomial Negativa para corregir este problema, se escoge el modelo con menor AIC, se realizarón las pruebas de bondad de ajuste usando DHArma y el modelo seleccionado queda descrito de la siguiente manera:
+
+```{r include=FALSE}
+summary(fit6)$coefficients
+```
+
+$$
+\begin{aligned}
+\log(E(\text{cases})) &= \log(n) + \beta_0 + \beta_1 \log(\text{age}) \\
+&\quad + \beta_2 \mathbb{1}(\text{city} = \text{Dallas}) + \beta_3 \mathbb{1}(\text{city} = \text{Minneapolis}) \\
+&\quad + \beta_4 \log(\text{age}) \cdot \mathbb{1}(\text{city} = \text{Dallas}) \\
+&\quad + \beta_5 \log(\text{age}) \cdot \mathbb{1}(\text{city} = \text{Minneapolis})
+\end{aligned}
+$$
+
+Donde el primer término $log(n)$ es el offset que se incluyó para ajustar por el número de personas en riesgo, y los demás términos corresponden a los coeficientes estimados para cada variable y sus interacciones.
+
+Como el objetivo del analísis es identificar la relación entre la edad y la incidencia de la enfermedad, de manera que, como la liga $log()$ es una función creciente, se pueden realizar las siguientes interpretaciones:
+
+Para la Ciudad de Chicago:La pendiente es simplemente $\beta_1$.
+
+Para Dallas:La pendiente es la suma del efecto base más la interacción de Dallas: $\beta_1 + \beta_4$.
+
+Para Minneapolis: La pendiente es la suma del efecto base más la interacción de Minneapolis: $\beta_1 + \beta_5$.
+
+Queremos concluir que la incidencia crece con la edad, requerimos que las tres pendientes sean mayores a cero al mismo tiempo.
+
+$$\begin{aligned}
+H_0 &: \beta_1 \le 0 \quad \text{o} \quad \beta_1 + \beta_4 \le 0 \quad \text{o} \quad \beta_1 + \beta_5 \le 0 \\
+H_1 &: \beta_1 > 0 \quad \text{y} \quad \beta_1 + \beta_4 > 0 \quad \text{y} \quad \beta_1 + \beta_5 > 0
+\end{aligned}$$
+
+
+```{r include=FALSE}
+#Creamos la matriz K (3 filas, 6 columnas)
+
+# Orden de los coeficientes:  Intercept, log(age), Dallas, Minneapolis, log(age):Dallas, log(age):Minneapolis
+
+K <- matrix(c(
+  0, 1, 0, 0, 0, 0,  # Fila 1: Pendiente en Chicago (b1 > 0)
+  0, 1, 0, 0, 1, 0,  # Fila 2: Pendiente en Dallas (b1 + b4 > 0)
+  0, 1, 0, 0, 0, 1   # Fila 3: Pendiente en Minneapolis (b1 + b5 > 0)
+), nrow = 3, byrow = TRUE)
+
+
+rownames(K) <- c("Efecto Edad (Chicago)", "Efecto Edad (Dallas)", "Efecto Edad (Minneapolis)")
+
+# lado derecho
+m <- c(0, 0, 0)
+
+# prueba con glht
+prueba_edad <- glht(fit6, linfct = K, rhs = m, alternative = "greater")
+
+# resultados
+summary(prueba_edad, test = Ftest())
+```
+
+Después de realizar la prueba estadísitca, se obtiene un $p$-valor de $3.397673e^{-13}	$, lo que indica que se rechaza la hipótesis nula y se concluye que la incidencia de la enfermedad aumenta con la edad en las tres ciudades al mismo tiempo.
+
+Ahora, veremos si la incidencia es la misma para todas las edades entre todas las ciudades, es decir, veamos si la ciudad no es un factor relevante para explicar la incidencia de la enfermedad, para esto se plantea la siguiente hipótesis:
+
+Primero notemos que el modelo toma automáticamente a una Chicago como el nivel de referencia, los coeficientes $\beta_2$ y $\beta_3$ representan la diferencia de incidencia entre esas ciudades y la ciudad de referencia. Si planteamos la hipótesis nula como $\beta_2 = \beta_3$, matemáticamente estaríamos diciendo:
+
+$$
+\beta_0 + \beta_2 = \beta_0 + \beta_3
+$$
+Esta hipótesis probaría que Dallas y Minneapolis son idénticas, pero ambas podrían ser completamente diferentes a la ciudad de referencia. Si establecemos que la diferencia respecto a la base es cero, forzamos a que todas las ciudades colapsen al mismo número exacto:
+
+Si $\beta_2 = 0$:
+$$\text{Nivel en Dallas} = \beta_0 + 0 = \beta_0$$
+(La incidencia en Dallas es igual a en Chicago)
+
+Si $\beta_3 = 0$:
+$$\text{Nivel en Minneapolis} = \beta_0 + 0 = \beta_0$$
+(La incidencia en Minneapolis también es igual en Chicago)
+
+
+De esta forma, para probar la homogeneidad total en variables categóricas,igualaremos estas variables a 0, tenemos una prueba de hipótesis de la siguiente forma:
+
+$$ H_ 0: \beta_2 = 0 \quad \text{,} \quad \beta_3 = 0 \quad \text{,} \quad \beta_4 = 0 \quad \text{y} \quad \beta_5 = 0 $$
+$$ H_1: \text{Al menos uno de los coeficientes es diferente de cero} $$
+```{r include=FALSE}
+
+K_ciudades <- matrix(c(
+  0, 0, 1, 0, 0, 0,  # Restricción 1: b2 = 0 (Dallas vs Chicago)
+  0, 0, 0, 1, 0, 0,  # Restricción 2: b3 = 0 (Minneapolis vs Chicago)
+  0, 0, 0, 0, 1, 0,  # Restricción 3: b4 = 0 (Interacción Dallas)
+  0, 0, 0, 0, 0, 1   # Restricción 4: b5 = 0 (Interacción Minneapolis)
+), nrow = 4, byrow = TRUE)
+
+rownames(K_ciudades) <- c("Efecto Dallas", "Efecto Minneapolis", "Interacción Dallas", "Interacción Minneapolis")
+
+m_ciudades <- c(0, 0, 0, 0)
+
+
+prueba_ciudades <- glht(fit6, linfct = K_ciudades, rhs = m_ciudades)
+
+summary(prueba_ciudades, test = Ftest())
+```
+
+```{r include=FALSE}
+# Ajustamos el modelo reducido (solo con la edad)
+
+modelo_reducido <- glm.nb(cases ~ log(age.Num)+ offset(logn), data = datos, link = "log")
+
+
+# 2. Comparamos ambos modelos con una prueba de Razón de Verosimilitud
+anova(modelo_reducido, fit6, test = "Chisq")
+```
+```{r include=FALSE}
+#Hacemos las pruebas de bondad de ajuste para el modelo reducido
+sim_modelo_reducido <- simulateResiduals(fittedModel = modelo_reducido, n = 250)
+plot(sim_modelo_reducido)
+testDispersion(sim_modelo_reducido)
+```
+
+
+Con un $p$-valor global de $0.5953$, no se rechaza la hipótesis nula, lo que indica que no hay evidencia suficiente para afirmar que la incidencia de la enfermedad no difiere entre las ciudades, es decir, la ciudad no es un factor relevante para explicar la incidencia de la enfermedad. Esto nos hace redefinir el modelo, a un modelo más simple que no contenga la variable de la ciudad, se realizó una prueba de comparación de modelos anidados, donde se hace una prueba de razón de verosímilitudes, con un $p$-valor de $0.6368$, no hay información sufiente que índique que quitar la variable de la ciudad afecte los resultados, además, se realizarón las pruebas de bondad de ajuste correspondientes y nuestro modelo reducido quedá entonces como:
+
+```{r include=FALSE}
+summary(modelo_reducido)$coefficients
+```
+
+
+$$ \log(E(\text{cases})) = \log(n) + \beta_0 + \beta_1 \log(\text{age})$$
+```{r include=FALSE}
+# Prueba de hipótesis para saber si a mayor edad, mayor incidencia
+
+K <- matrix(c(
+  0, 1  # Solo nos interesa el coeficiente de log(age)
+), nrow = 1)
+
+m <- 0
+
+prueba_edad <- glht(modelo_reducido, linfct = K, rhs = m, alternative = "greater")
+summary(prueba_edad)
+```
+Se realiza la prueba estadística para determinar si a mayor edad, mayor incidencia de la enfermedad, con un $p$-valor de $2e^{-16}$, se rechaza la hipótesis nula y se concluye que la incidencia de la enfermedad aumenta con la edad. Estos resultados se pueden corroborar en la siguiente gráfica:
+
+```{r echo=FALSE}
+edades_secuencia <- seq(min(datos$age.Num), max(datos$age.Num), length.out = 100)
+
+#Fijamos n = 1. Así, el modelo predice (casos / 1), que es la tasa directa.
+datos_prediccion <- data.frame(
+  age.Num = edades_secuencia,
+  n = 1, 
+  logn = log(1) # Esto es 0, pero lo incluimos para que el modelo lo reconozca como un offset
+)
+
+# Calculamos la tasa esperada usando el modelo reducido
+
+datos_prediccion$tasa_esperada <- predict(modelo_reducido, 
+                                          newdata = datos_prediccion, 
+                                          type = "response")
+
+
+ggplot() +
+  
+  geom_point(data = datos, mapping = aes(x = age.Num, y = cases/n, color = city), 
+             size = 2.5, alpha = 0.8) +
+  
+  
+  geom_line(data = datos_prediccion, mapping = aes(x = age.Num, y = tasa_esperada), 
+            color = "red", linewidth = 0.9) +
+  
+
+  labs(
+    title = "Tasa de Incidencia Observada vs. Modelo Ajustado",
+    x = "Edad (años)",
+    y = "Tasa de Incidencia (Casos / Población)",
+    color = "Ciudad"
+  ) +
+  theme_minimal() +
+  theme(legend.position = "bottom", plot.title = element_text(hjust = 0.5, size = 12))
+```
+
+De la gráfica podemos observar que la tasa de incidencia aumenta con la edad, y que el modelo ajustado (línea roja) captura esta tendencia de manera adecuada. Además, se puede notar que no hay diferencias significativas entre las ciudades, lo cual es consistente con los resultados de las pruebas estadísticas realizadas anteriormente. 

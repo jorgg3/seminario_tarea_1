@@ -1,0 +1,179 @@
+
+El objetivo del presente análisis es determinar si existe una asociación  significativa entre el Índice de Masa Corporal (bmi) y la presión arterial sistólica (bpsystol), controlando por las covariables de edad (age) y sexo (sex dónde 0 es hombre y 1 es mujer). Se analiza la información recabada de 528 pacientes seleccionados de forma aleatoria.
+
+Para ello, se ajusta un Modelo de Regresión Lineal Múltiple, cuya expresión analítica es:
+
+
+$$\mathbb{E}(\text{bpsystol}) = \beta_0 + \beta_1 \text{bmi}_i + \beta_2 \text{age}_i + \beta_3 \text{sex}_i$$
+
+```{r message=FALSE, warning=FALSE, include=FALSE}
+# Lectura de datos y preprocesamiento
+data <- read.csv("C:/Users/José Jorge/Documents/seminario-de-estadisitica_tarea_1/tarea1/Preg1A.csv", header = TRUE, sep = ",") 
+
+data <- data %>%
+  mutate(sex = sex - 1) # El sexo entra como variable categórica
+
+data <- data %>%
+  mutate(sex = factor(sex, labels = c("Hombre", "Mujer"), levels = c(0,1))) # El sexo entra como variable categórica
+str(data)
+
+```
+
+```{r include=FALSE}
+# Ajuste del modelo inicial
+model_1 <- lm(bpsystol ~ bmi + age + sex, data = data)
+summary(model_1)
+```
+
+```{r include=FALSE}
+# Se realizan las pruebas de linealidad para las variables continuas:
+# Prueba de Box-Tidwell de manera global y para cada covariable:
+
+boxTidwell(bpsystol ~ bmi + age, data = data)
+
+```
+
+Este modelo asume que el efecto del BMI y la edad sobre la presión arterial sistólica es aditivo y lineal. Sin embargo, al realizar la prueba de hipótesis para corroborar la linealidad general y en cada covariable, tenemos los siguientes resultados:
+
+| Variable | P-valor | 
+|----------|---------|
+| bmi      | 0.0048  |
+| age      | 0.1434  |
+| Global   | 0.0073  |
+
+Dado que el $p$-valor para la variable BMI es de $0.0048$, se rechaza la hipótesis nula de linealidad para esta variable, lo que sugiere que la relación entre el BMI y la presión arterial sistólica no es lineal. Por otro lado, para la variable edad, el $p$-valor de $0.14$, lo que indica que no se rechaza la hipótesis nula de linealidad para esta variable. En conjunto, el resultado global también sugiere que el modelo no cumple con la suposición de linealidad.
+
+```{r include=FALSE}
+# Dado que la variable BMI no cumple con la suposición de linealidad, se realizará la prueba de Box Tidwell para encontrar una transformación que pudiera ser de ayuda:
+
+boxTidwell(bpsystol ~ bmi, ~ age + sex, data = data)
+
+```
+
+```{r include=FALSE}
+# El resultado de la prueba de Box-Tidwell para la variable BMI, controlando por edad y sexo, muestra una lambda de -0.5917, por lo que intentaremos dos ajustes, uno con la transformación logarítimica (este valor es cercano a 0), y otro con la transformación -1
+
+boxTidwell(bpsystol ~ log(bmi) + age, data = data)
+boxTidwell(bpsystol ~ I(1/bmi) + age, data = data)
+```
+
+```{r include=FALSE}
+#Veremos cuál de estas dos transformaciones explica mejor los datos 
+
+model_log <- lm(bpsystol ~ log(bmi) + age + sex, data = data)
+model_inv <- lm(bpsystol ~ I(1/bmi) + age + sex, data = data)
+summary(model_log)
+summary(model_inv)
+
+AIC(model_log, model_inv)
+#En general, es indiferente cualquiera de ambos modelos, por el principio de parsimonia, escogeremos el modelo log 
+
+```
+Para arreglar este problema, se realizó una transformación sugerida por la prueba de Box-Tidwell, específicamente una transformación logarítmica para la variable BMI. El modelo ajustado con esta transformación es:
+
+$$\mathbb{E}(\text{bpsystol}) = \beta_0 + \beta_1 \log(\text{bmi}_i) + \beta_2 \text{age}_i + \beta_3 \text{sex}_i$$
+
+```{r include=FALSE}
+#las demás pruebas de bondad de ajuste:
+
+# Prueba de normalidad de los residuos
+shapiro.test(residuals(model_log))
+ks.test(residuals(model_log), "pnorm", mean = mean(residuals(model_log)), sd = sd(residuals(model_log)))
+lillie.test(residuals(model_log))
+
+# Prueba de homocedasticidad
+bptest(model_log)
+ncvTest(model_log)
+
+# Prueba de independencia de los residuos
+dwtest(model_log)
+```
+
+El resultado del ajuste del modelo con la transformación logarítmica para BMI muestra que el coeficiente para $log$(bmi) es significativo ($p$-valor = $0.1838$), lo que indica que existe una asociación significativa entre el BMI transformado y la presión arterial sistólica, controlando por edad y sexo, las demás pruebas de bondad de ajuste se resumen en la siguiente tabla:
+
+| Prueba                        | P-valor  | Conclusión                       
+|-------------------------------|----------|-------------------------------------|
+| Shapiro-Wilk (normalidad)     | 0.2925   | No se rechaza la normalidad de los residuos|
+| Kolmogorov-Smirnov (normalidad) | 0.9649 | No se rechaza la normalidad de los residuos|
+| Lilliefors (normalidad)       | 0.7904   | No se rechaza la normalidad de los residuos|
+| Breusch-Pagan (homocedasticidad) | 0.3517 | No se rechaza la homocedasticidad de los residuos|
+| Non-constant Variance Test (homocedasticidad) | 0.25331| No se rechaza la homocedasticidad de los residuos|
+| Durbin-Watson (independencia) | 0.165   | No se rechaza la independencia de los residuos|
+
+
+
+
+```{r include=FALSE}
+# ¿Se puede indicar que para una persona de cierta edad y sexo, tener un índice de masa corporal alto se asocia con una alta presión arterial sistólica? Argumente su respuesta, indicando con claridad la prueba o pruebas de hipótesis usadas y las hipótesis que se están contrastando.
+
+#Haremos la prueba de hipótesis para el coeficiente de log(bmi) en el modelo ajustado:
+
+#Primero veremos en qué orden se guardan los coeficientes:
+coef(model_log)
+#El coeficiente de log(bmi) es el segundo, por lo que se realizará la prueba de hipótesis para este coeficiente:
+
+# Prueba de hipótesis para el coeficiente de log(bmi)
+# Hipótesis nula: H0: β1 <= 0  (El BMI alto no se asocia con mayor presión, o incluso la disminuye)
+# Hipótesis alternativa: H1: β1 > 0 (El BMI alto se asocia con mayor presión arterial sistólica).
+
+#Para aislar únicamente a \beta_1, le damos un peso de 1 a esa posición en la matriz K y un peso de 0 al resto. El vector m es contra qué lo estamos comparando (en este caso, 0).
+
+# K = (0 , 1 , 0 , 0 ) y m = 0
+
+K <- matrix(c(0, 1, 0, 0), nrow = 1)
+m <- 0
+
+
+prueba_bmi <- glht(model_log, linfct = K, rhs = m, alternative = "greater")
+
+# Usamos "greater" porque la hipótesis habla de una ALTA presión (relación positiva)
+summary(prueba_bmi)
+```
+
+Una vez que contamos con un modelo ajustado que cumple con los supuestos de la regresión lineal, se realizó una prueba de hipótesis para el coeficiente de $log$(bmi) en el modelo ajustado. La hipótesis nula establece que el coeficiente es menor o igual a cero (lo que indicaría que un BMI alto no se asocia con una mayor presión arterial sistólica, o incluso la disminuye), mientras que la hipótesis alternativa establece que el coeficiente es mayor a cero (lo que indicaría que un BMI alto se asocia con una mayor presión arterial sistólica).
+
+Los resultados de la prueba de hipótesis muestran un $p$-valor menor a $2e^{-16}$, lo que indica que se rechaza la hipótesis nula. Por lo tanto, se puede concluir que para una persona de cierta edad y sexo, tener un índice de masa corporal alto si se asocia con una alta presión arterial sistólica, basándonos en este análisis.
+
+Adicional a esto, se muestra la gráfica de la predicción puntual de la presión arterial sistólica esperada en función del BMI, para tres edades específicas (30, 45 y 65 años) y diferenciando entre hombres y mujeres. En esta gráfica, cada curva o recta corresponde a la relación entre el BMI y la presión arterial sistólica esperada para un grupo específico de edad y sexo. Por ejemplo, una curva para hombres de 30 años mostraría cómo se espera que varíe la presión arterial sistólica a medida que aumenta el BMI para ese grupo demográfico específico. 
+```{r echo=FALSE}
+# Para complementar la interpretación de los resultados, presente una gráfica resumen con la estimación puntual asociada a la relación entre bpsystol y bmi. Para esto considere sólo tres posibles edades: 30, 45 y 65, así como la diferenciación entre mujeres y hombres. Comente e interprete lo que observa en la gráfica, indicando con claridad a qué parámetro corresponde la curva/recta.
+
+
+# Asumimos un rango de BMI que va desde 15 hasta 45, con incrementos de 0.5 para tener una gráfica suave, este rango está calculado ajustando a los datos de la OMS
+bmi_range <- seq(from = 15, to = 45, by = 0.5)
+
+graphic_data <- expand.grid(
+  bmi = bmi_range,
+  age = c(30, 45, 65),
+  sex = factor(c("Hombre", "Mujer"), levels = c("Hombre", "Mujer")) 
+)
+
+#Predicciones
+graphic_data$expected_bpsystol <- predict(model_log, newdata = graphic_data)
+
+graphic_data <- graphic_data %>%
+  mutate(
+    Edad = as.factor(age)
+  )
+
+#Grafica
+ggplot(graphic_data, aes(x = bmi, y = expected_bpsystol, color = Edad)) +
+  geom_line(linewidth = 1) +
+  facet_wrap(~ sex) + 
+  labs(
+    title = "Relación entre IMC y Presión Sistólica Esperada",
+    subtitle = "Ajustado por Edad, separado por Sexo",
+    x = "Índice de Masa Corporal (BMI)",
+    y = "Presión Sistólica (bpsystol)",
+    color = "Edad (años)"
+  ) +
+  theme_minimal() +
+  theme(legend.position = "right", plot.title = element_text(hjust = 0.5, size = 12), plot.subtitle = element_text(hjust = 0.5, size = 10))
+
+```
+
+Al observar la gráfica, se puede interpretar que existe una tendencia creciente en la relación entre el BMI y la presión arterial sistólica, así como si esta relación varía significativamente entre diferentes grupos de edad y sexo. Por ejemplo, como las curvas para hombres y mujeres al ser similares, podría indicar que el efecto del BMI en la presión arterial sistólica es consistente entre ambos sexos.
+
+Además, las curvas para diferentes edades muestran patrones similares, pero con desplazamiento en cuanto aumentamos la edad,  esto podría sugerir que la relación entre el BMI y la presión arterial sistólica varía de manera significativa con la edad.
+
+

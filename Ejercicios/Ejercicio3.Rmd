@@ -1,0 +1,365 @@
+
+```{r include=FALSE}
+#Cargaremos los datos 
+data <- read.csv("C:/Users/José Jorge/Documents/seminario-de-estadisitica_tarea_1/tarea1/Preg3A.csv") 
+
+# El insecticida entra como variable categórica
+data <- data %>%
+  
+  rename(Insecticida = Insecticide) %>%
+  
+  mutate(Insecticida = factor(Insecticida, 
+                              levels = c("A", "B", "C"), 
+                              labels = c("Insecticida A", "Insecticida B", "Insecticida C"))) 
+
+data$Proportion <- data$Killed / data$Number
+str(data)
+```
+
+Se realizará un análisis a una base que contiene información sobre 916 insectos que fueron expuestos a diferentes dosis (Deposit, mg) de tres insecticidas (Insecticide). La asignación a una dosis y al tipo de insecticida se realizó de forma aleatoria. Después de seis días se analizó si los insectos se habían muerto, de manera que contamos con el número de insectos muertos (Killed) y el número total de insectos expuestos (Number) por cada dosis e insecticida.
+
+Nuestro objetivo del análisis es identificar para cada insecticida qué dosis es la mínima con la que se puede indicar
+que el 70 % de los insectos se muere, así como si considerando la menor de esas tres dosis se puede afirmar
+que un insecticida es el mejor comparado con el resto.
+Notar que aquí el evento de interés es si el insecto muere o no. Además, dado que se tienen varios insectos
+para diferentes valores de dosis e insecticida, es posible realizar gráficas que ayudan a entender lo que se está
+modelando; de hecho la base de datos está en un formato agregado.
+
+
+A continuación presentamos la dispersión de la proporción de insectos muertos observados para cada combinación dosis-insecticida.
+
+```{r echo=FALSE}
+ggplot(data, aes(x = Deposit, y = Proportion, color = Insecticida)) + 
+  geom_point() + 
+  geom_line() + 
+  labs(title = "Proporción de insectos muertos por dosis e insecticida",
+       x = "Dosis del insecticida",
+       y = "Proporción de insectos muertos") +
+  theme_minimal() +
+  theme(legend.position = "right", plot.title = element_text(hjust = 0.5, size = 12))
+```
+
+De esta gráfica se puede observar que a medida que aumenta la dosis del insecticida, la proporción de insectos muertos también aumenta, lo cual es consistente con lo que se esperaría. Sin embargo se contembla una relación que no es lineal. Además, parece haber diferencias entre los tres insecticidas en términos de su efectividad para matar insectos a diferentes dosis. Por ejemplo, el Insecticida C parece ser más efectivo en cualquier proporción de dosis en comparación con los otros dos insecticidas. Y se podría inferir que entre el insecticida A y B se tiene un desempeño similar, sin embargo, para determinar si estas diferencias son estadísticamente significativas y para identificar la dosis mínima para cada insecticida, es necesario ajustar modelos estadísticos adecuados.
+
+Para ajustar el modelo correspondiente, se considerará lo siguiente:
+
+-Dado que la variable respuesta es una proporción (número de insectos muertos sobre el número total de insectos expuestos), se ajustará un modelo de regresión logística (logit) para modelar la probabilidad de que un insecto muera en función de la dosis del insecticida y el tipo de insecticida. Es decir, modelamos la variable del número de insectos muertos como sigue:
+
+$$\text{Killed} \sim \text{Binomial}(n_i, p_i)$$
+donde $n_i$ es el número total de insectos expuestos y $p_i$ es la probabilidad de que un insecto muera con el tipo de insecto $i$, que se modela como una función de la dosis del insecticida y el tipo de insecticida.
+
+```{r echo=FALSE}
+#ii. Ajuste modelos para datos binarios (ligas: logit, probit, cloglog) en donde incluya como covariables a Insecticide y Deposit, así como su interacción. Describa las expresiones del componente lineal o sistemático para cada insecticida como función de la dosis. Indique si alguno de los modelos parece adecuado para realizar el análisis deseado.
+
+
+# Ajuste del modelo logit
+logit_model <- glm(cbind(Killed,Number-Killed) ~ Insecticida * Deposit,
+                   data = data,
+                   family = binomial(link = "logit"))
+
+# Ajuste del modelo probit
+probit_model <- glm(cbind(Killed,Number-Killed) ~ Insecticida * Deposit,
+                   data = data,
+                   family = binomial(link = "probit"))
+
+# Ajuste del modelo cloglog
+cloglog_model <- glm(cbind(Killed,Number-Killed) ~ Insecticida * Deposit,
+                   data = data,
+                   family = binomial(link = "cloglog"))
+
+```
+
+```{r message=FALSE, warning=FALSE, include=FALSE}
+#Verificaremos los supuestos de cada modelo utilizando los residuos simulados. Para esto, se pueden utilizar gráficos de residuos simulados para evaluar la adecuación del modelo. 
+
+# Residuos simulados para el modelo logit
+simulation_logit <- simulateResiduals(logit_model)
+plot(simulation_logit)
+
+# Residuos simulados para el modelo probit
+simulation_probit <- simulateResiduals(probit_model)
+plot(simulation_probit)
+
+# Residuos simulados para el modelo cloglog
+simulation_cloglog <- simulateResiduals(cloglog_model)
+plot(simulation_cloglog)
+
+```
+
+En primera instancia se intentó ajustar un modelo logit de esta forma teniamos una liga logarítmica, y una distribución binomial lo que es adecuado para modelar la relación entre la dosis del insecticida y la proporción de insectos muertos. El componente sistemático para cada nivel de insecticida quedaba descrito de la siguiente forma:
+
+```{r include=FALSE}
+summary(cloglog_model)$coefficients
+```
+
+
+$$
+\begin{aligned}
+\eta &= \beta_0 + \beta_1 \cdot \text{Insecticida}_B + \beta_2 \cdot \text{Insecticida}_C + \beta_3 \cdot \text{Deposit} \\
+&\quad + \beta_4 \cdot (\text{Deposit} \cdot \text{Insecticida}_B) + \beta_5 \cdot (\text{Deposit} \cdot \text{Insecticida}_C)
+\end{aligned}
+$$
+y $$\mu_\text{logit}  = \frac{e^{\eta}}{1 + e^{\eta}}$$
+
+Sin embargo, los residuales simulados para el modelo logit no presentan linealidad y  mostraron una tendencia clara, lo que sugiere que el modelo no se ajusta bien a los datos. 
+
+También se realzizó el ajuste de un modelo probit, que utiliza una función de enlace probit, y un modelo cloglog, que utiliza una función de enlace complementaria log-log. 
+
+De esta forma tenemos que 
+
+$$\mu_\text{probit} = \Phi(\eta)$$
+donde $\Phi$ es la función de distribución acumulada de la distribución normal estándar, y
+$$\mu_\text{cloglog} = 1 - e^{-e^{\eta}}$$
+
+Sin embargo, los residuales simulados para ambos no presentan linealidad y los modelos  mostraron una tendencia clara, lo que sugiere que estos modelos tampoco se ajustan bien a los datos.
+
+```{r include=FALSE}
+# Ahora ajustaremos modelos para datos binarios (ligas: logit, probit, cloglog) en donde adicional a las covariables incluidas en ii), también incluya a la interacción de Insecticide con Deposit2. Describa las expresiones del componente lineal o sistemático para cada insecticida como función de la dosis. Indique si alguno de los modelos parece adecuado para realizar el análisis deseado y argumente si tiene alguna ventaja la inclusión de los términos cuadráticos en el modelo.
+
+# Ajuste del modelo logit con términos cuadráticos
+logit_model_quad <- glm(cbind(Killed,Number-Killed) ~ Insecticida * Deposit + Insecticida : I(Deposit^2),data = data,
+                      family = binomial(link = "logit"))
+
+probit_model_quad <- glm(cbind(Killed,Number-Killed) ~ Insecticida * Deposit + Insecticida : I(Deposit^2),data = data,
+                       family = binomial(link = "probit"))
+cloglog_model_quad <- glm(cbind(Killed,Number-Killed) ~ Insecticida * Deposit + 
+                            Insecticida :I(Deposit^2),data = data, 
+                        
+                       family = binomial(link = "cloglog"))
+
+```
+
+```{r include=FALSE}
+#Residuos simulados para el modelo logit con términos cuadráticos
+simulation_logit_quad <- simulateResiduals(logit_model_quad)
+plot(simulation_logit_quad)
+```
+
+```{r include=FALSE}
+# Residuos simulados para el modelo probit con términos cuadráticos
+simulation_probit_quad <- simulateResiduals(probit_model_quad)
+plot(simulation_probit_quad)
+```
+
+
+```{r include=FALSE}
+# Residuos simulados para el modelo cloglog con términos cuadráticos
+simulation_cloglog_quad <- simulateResiduals(cloglog_model_quad)
+plot(simulation_cloglog_quad)
+```
+
+```{r include=FALSE}
+#Calculemos el AIC de cada modelo para comparar su ajuste a los datos. El modelo con el menor AIC se considera el mejor ajuste.
+aic_values <- data.frame(
+  Model = c("Logit Quad", "Probit Quad", "Cloglog Quad"),
+  AIC = c(AIC(logit_model_quad), AIC(probit_model_quad), AIC(cloglog_model_quad))
+)
+print(aic_values)
+```
+
+Para solucionar los problemas de ajuste observados en los modelos anteriores, se ajustaron nuevos modelos que incluye la interacción de términos cuadráticos de la dosis con el tipo de insecticida. La inclusión de estos términos permite capturar posibles relaciones no lineales entre la dosis y la probabilidad de que un insecto muera, lo que podría mejorar el ajuste del modelo a los datos.
+
+Los residuales simulados para los modelos con términos cuadráticos muestran una mejor distribución y no presentan una tendencia clara, lo que sugiere que estos modelo se ajustan mejor a los datos en comparación con los modelos anteriores. Después de realizar una comparación en función de los valores del AIC para estos modelos, el modelo más sencillo (en interpretabilidad) y con un menor AIC de $96.94893$, y por ende, considerado el mejor modelo está descrito por:
+```{r include=FALSE}
+summary(logit_model_quad)$coefficients
+```
+
+
+$$
+\begin{aligned}
+\eta &= \beta_0 + \beta_1 \cdot \text{Insecticida}_B + \beta_2 \cdot \text{Insecticida}_C \\
+&\quad + \beta_3 \cdot \text{Deposit} + \beta_4 \cdot (\text{Deposit} \cdot \text{Insecticida}_B) + \beta_5 \cdot (\text{Deposit} \cdot \text{Insecticida}_C) \\
+&\quad + \beta_6 \cdot (\text{Deposit}^2 \cdot \text{Insecticida}_A) + \beta_7 \cdot (\text{Deposit}^2 \cdot \text{Insecticida}_B) + \beta_8 \cdot (\text{Deposit}^2 \cdot \text{Insecticida}_C)
+\end{aligned}
+$$
+De esta forma, tenemos las probabilidades dependiendo del tipo de insecticida:
+
+- Para el **Insecticida j** (donde $j = A, B,C$): 
+$$P(\text{Muerte}|j) = \frac{e^{\eta_j}}{1 + e^{\eta_j}}$$ 
+donde $P(\text{Muerte}|j)$ es la probabilidad de que un insecto muera dado el Insecticida $j$ y una dosis específica., y $\eta_j$ es el componente lineal para el Insecticida $j$.
+
+
+A continuación se presenta la misma gráfica generada anteriormente, donde se añaden los resultados de la estimación puntual para el valor esperado de la variable binaria (probabilidad de que un insecto muera).
+
+```{r echo=FALSE}
+# Crear un nuevo conjunto de datos para predicciones
+new_data <- expand.grid( Deposit = seq(min(data$Deposit), max(data$Deposit), length.out = 100), Insecticida = unique(data$Insecticida)) 
+
+# Agregar predicciones al nuevo conjunto de datos
+new_data$Predicted_Prob <- predict(logit_model_quad, newdata = new_data ,type = "response")
+
+# Graficar los datos originales y las predicciones
+ggplot(data, aes(x = Deposit, y = Proportion, color = Insecticida )) + 
+  geom_point() + 
+
+  geom_line(data = new_data, aes(x = Deposit, y = Predicted_Prob, color = Insecticida), linetype = "dashed") + 
+  labs(title = "Proporción de insectos muertos por dosis e insecticida con predicciones",
+       x = "Dosis del insecticida",
+       y = "Proporción de insectos muertos") +
+
+  theme_minimal() +
+  theme(legend.position = "right", plot.title = element_text(hjust = 0.5, size = 8))
+```
+En la gráfica podemos observar que las líneas punteadas representan las predicciones del modelo logit con términos cuadráticos para cada insecticida. Estas líneas muestran la relación modelada entre la dosis del insecticida y la probabilidad de que un insecto muera, ajustada por el tipo de insecticida. Al comparar estas líneas con los puntos de datos originales, se puede evaluar visualmente cómo el modelo se ajusta a los datos observados y si captura adecuadamente las tendencias en la proporción de insectos muertos a diferentes dosis para cada insecticida.
+
+Para tener una prueba estadística significativa que vaya más allá de nuestra intuición calcularemos la dosis mínima para cada insecticida con la que se puede indicar que el 70 % de los insectos se muere.
+
+Para ello, se tiene que resolver la siguiente ecuación
+
+$$ 0.7 = \frac{e^{\eta}}{1 + e^{\eta}}$$ para cada insecticidad, esto es:
+
+$$\eta = \log\left(\frac{0.7}{1 - 0.7}\right) = \log\left(\frac{0.7}{0.3}\right)$$
+Luego, se sustituye el valor de $\eta$ en la expresión del componente lineal para cada insecticida y se resuelve para la dosis (Deposit) correspondiente. Esto nos dará la dosis mínima para cada insecticida con la que se puede indicar que el 70 % de los insectos se muere.
+
+Para encontrar la dosis necesaria en cada caso, resolvemos el siguiente sistema de ecuaciones:
+
+$$
+\begin{aligned}
+\text{Insecticida A:} \quad \log\left(\frac{0.7}{0.3}\right) &= \beta_0 + \beta_3 \cdot \text{Deposit} + \beta_6 \cdot \text{Deposit}^2 \\
+\text{Insecticida B:} \quad \log\left(\frac{0.7}{0.3}\right) &= (\beta_0 + \beta_1) + (\beta_3 + \beta_4) \cdot \text{Deposit} + \beta_7 \cdot \text{Deposit}^2 \\
+\text{Insecticida C:} \quad \log\left(\frac{0.7}{0.3}\right) &= (\beta_0 + \beta_2) + (\beta_3 + \beta_5) \cdot \text{Deposit} + \beta_8 \cdot \text{Deposit}^2
+\end{aligned}
+$$
+
+
+
+```{r include=FALSE}
+# 1. Guardamos los coeficientes del modelo en objetos
+b0 <- -6.6552852
+b1 <-  1.4623873
+b2 <-  4.0442580
+b3 <-  2.3459617
+b4 <- -0.5658250
+b5 <- -0.6732943
+b6 <- -0.1808329
+b7 <- -0.1217189
+b8 <- -0.1220031
+
+#Nuestra constante logit para el 70% de los insectos muertos
+logit_obj <- log(0.7 / 0.3)
+
+# Chicharronera, para resolver (ax^2 + bx + c = 0)
+resolver_cuadratica <- function(a, b, c) {
+  discriminante <- (b^2) - (4 * a * c)
+  
+  if(discriminante < 0) {
+    return(c(NA, NA)) # Retorna NA si no hay solución real
+  }
+  
+  x1 <- (-b + sqrt(discriminante)) / (2 * a)
+  x2 <- (-b - sqrt(discriminante)) / (2 * a)
+  
+  return(c(x1, x2))
+}
+
+# 4. Planteamos y resolvemos para cada Insecticida
+################################################################################
+#Insecticida A
+# a = b6, b = b3, c = b0 - logit_obj
+raices_A <- resolver_cuadratica(a = b6, 
+                                b = b3, 
+                                c = b0 - logit_obj)
+
+#####################################################################
+#Insecticida B
+# a = b7, b = b3 + b4, c = (b0 + b1) - logit_obj
+raices_B <- resolver_cuadratica(a = b7, 
+                                b = b3 + b4, 
+                                c = (b0 + b1) - logit_obj)
+
+#####################################################################
+#Insecticida C
+# a = b8, b = b3 + b5, c = (b0 + b2) - logit_obj
+raices_C <- resolver_cuadratica(a = b8, 
+                                b = b3 + b5, 
+                                c = (b0 + b2) - logit_obj)
+#####################################################################
+#Resultados
+resultados <- data.frame(
+  Insecticida = c("A", "B", "C"),
+  Dosis_Opcion_1 = c(raices_A[1], raices_B[1], raices_C[1]),
+  Dosis_Opcion_2 = c(raices_A[2], raices_B[2], raices_C[2])
+)
+
+print(resultados)
+```
+
+Una vez resueltas las ecuaciones, las dosis mínimas encontradas se muestran en la siguiente tabla:
+
+| Insecticida | Dosis mínima |
+|-------------|--------------|
+|Insecticida A | 5.72 mg     |
+|Insecticida B | 5.35 mg     |
+|Insecticida C | 2.54 mg     |
+
+De acuerdo con los resultados obtenidos, el Insecticida C es el más efectivo, ya que requiere la dosis mínima más baja (2.54 mg) para lograr que el 70 % de los insectos mueran. En comparación, el Insecticida A y el Insecticida B requieren una dosis similar para alcanzar el mismo nivel de efectividad. Por lo tanto, se puede inferir que el Insecticida C es el mejor entre los tres insecticidas analizados en términos de su capacidad para matar insectos a dosis más bajas.
+
+
+
+```{r message=FALSE, warning=FALSE, include=FALSE}
+#Considerando sólo la menor de las dosis encontradas en b), ¿se puede indicar que un insecticida es el mejor? Realice una prueba de hipótesis para argumentar en favor o en contra.
+
+# dosis de interés
+D <- 2.54
+D2 <- D^2
+
+# 2. Creamos la matriz K simultánea (2 filas, 9 columnas)
+# Orden: (Int), B, C, Dep, B:Dep, C:Dep, A:Dep^2, B:Dep^2, C:Dep^2
+K <- matrix(c(
+   0,  0, 1, 0,  0, D, -D2,   0, D2,  # Fila 1: Comparación C vs A
+   0, -1, 1, 0, -D, D,   0, -D2, D2   # Fila 2: Comparación C vs B
+), nrow = 2, byrow = TRUE)
+
+
+rownames(K) <- c("C vs A", "C vs B")
+
+
+m <- c(0, 0)
+
+
+prueba_1 <- glht(logit_model_quad, linfct = K, rhs = m, , alternative = "greater")
+
+summary(prueba_1, test = Ftest())
+```
+Las prueba de hipótesis que usamos para contrastar que el Insecticida C es superior tanto al Insecticida A como al Insecticida B, evaluadas en una dosis específica de depósito ($D$), se definen matemáticamente de la siguiente manera:
+
+**Hipótesis Nula ($H_0$):** El predictor lineal del Insecticida C no es mayor que el del Insecticida A, **o** no es mayor que el del Insecticida B. 
+$$H_0: \eta_C - \eta_A \leq 0 \quad \text{o} \quad \eta_C - \eta_B \leq 0$$
+
+**Hipótesis Alternativa ($H_1$):** El predictor lineal del Insecticida C es estrictamente mayor que el del Insecticida A **y** que el del Insecticida B simultáneamente.
+$$H_1: \eta_C - \eta_A > 0 \quad \text{y} \quad \eta_C - \eta_B > 0$$
+
+se obtiene un $p$-valor global de $e^{-5}$, lo que indica que se rechaza la hipótesis nula. Por lo tanto, se puede concluir que el Insecticida C es significativamente mejor que los Insecticidas A y B en términos de su efectividad para matar insectos a la dosis mínima encontrada (2.54 mg).
+
+Adicional a esto, se hará la prueba de hipótesis para contrastar la similitud de la efectividad entre el Insecticida A y el Insecticida B:
+
+Matemáticamente, las hipótesis para esta comparación se definen de la siguiente manera:
+
+**Hipótesis Nula ($H_0$):** El predictor lineal del Insecticida A es igual al del Insecticida B a la dosis específica $D$.
+$$H_0: \eta_A = \eta_B$$
+**Hipótesis Alternativa ($H_1$):** El predictor lineal del Insecticida A no es igual al del Insecticida B a la dosis específica $D$.
+$$H_1: \eta_A \neq \eta_B$$
+
+
+```{r message=FALSE, warning=FALSE, include=FALSE}
+# Orden de coef: (Int), B, C, Dep, B:Dep, C:Dep, A:Dep^2, B:Dep^2, C:Dep^2
+# Creamos la matriz K para A vs B (3 restricciones simultáneas): 
+#Tenemos algo como:
+#b6d^2 = b1 + b4d + b7d^2
+#Igualando los coeficientes, tenemos que: 
+# Restricción 1: b1 = 0 (no hay diferencia en el intercepto)
+# Restricción 2: b4 = 0 (no hay diferencia en el efecto linesl)
+# Restricción 3: -b6 + b7 = 0 (no hay diferencia en la curvatura)
+K_AB <- matrix(c(
+  0,  1,  0,  0,  0,  0,  0,  0,  0,  
+  0,  0,  0,  0,  1,  0,  0,  0,  0,  
+  0,  0,  0,  0,  0,  0, -1,  1,  0   
+), nrow = 3, byrow = TRUE)
+
+m_AB <- c(0, 0, 0)
+
+# Ejecutamos la prueba conjunta
+prueba_AB <- glht(logit_model_quad, linfct = K_AB, rhs = m_AB, alternative = "two.sided")
+summary(prueba_AB, test = Ftest()) 
+```
+Después de realizar la prueba de hipótesis, al ser una prueba simultanea pues la expresión a comparar es: $\beta_6d^2 = \beta_1 + \beta_4 + \beta_7d^2$ ,igualando los coeficientes, tenemos que: $\beta_1 = 0$ , $ \beta_4 = 0 $ y $ -\beta_6 + \beta_7 = 0$, se obtiene un $p$ valor global de $0.2873$, entonces, no rechazamos la hipótesis nula, es decir, obtenemos que los insecticidas $A$ y $B$ si presentan un desempeño similar.

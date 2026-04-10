@@ -1,0 +1,99 @@
+---
+# Esta es la configuración general del documento
+output: 
+  bookdown::pdf_document2: # Tipo de archivo de salida: PDF
+    latex_engine: xelatex # Motor de LaTeX para compilar el documento
+    number_sections: no # Para que no imprima el número de la sección
+    toc: no # Para que no cree una tabla de contenidos
+    highlight: tango # Para el color de los resaltados
+    includes:
+      in_header: Auxiliares/preambulo.tex # Es el preambulo del tex para incluir paquetes
+                                          # y personalizaciones
+      before_body: Auxiliares/portada.tex # Para la portada que va antes del contenido
+      after_body: null # Para el final del documento, nulo por que no se agrega nada
+geometry: margin=2.5cm # Margen general del documento
+urlcolor: blue # Color de los resaltados de los enlaces
+---
+
+<!--
+HASH CRC32: a4089a29 
+-->
+
+```{r setup, include=FALSE}
+#Limpieza del entorno
+rm(list = ls(all.names = TRUE))
+
+# Liberación de la memoria
+gc()
+
+# Opciones globales de los chunks de código
+knitr::opts_chunk$set(
+	error = F, # Con esto no se muestran los errores
+	fig.align = "center", # Con este se alienan todas las imágenes al centro
+	fig.dim = c(5, 3), # Con este se establece el tamaño de las imágenes, en este caso
+	                   # 5 de ancho y 3 de alto, esta en pulgadas
+	message = FALSE, # Se ocultan los mensajes de los chunks
+	warning = FALSE, # Se ocultan los warning de los chunks
+	echo = FALSE # Solo se muestra la salida para todos los chunks
+)
+
+# Aquí carga las librerías que tengas, siempre que quieras usar una, ejecuta este chunk
+# Nunca cargues una librería en su archivo de EjercicioK.RMD, todo hay que cargarlo aquí
+library(tidyverse)
+library(knitr)
+library(broom)
+library(car)      
+library(lmtest)   
+library(MASS)
+library(nortest)
+library(multcomp)
+library(DHARMa)
+library(scales)
+library(VGAM)
+library(zoo)
+
+#Estilo global de gráficos
+theme_set(theme_minimal())
+
+```
+
+<!--
+Con los siguientes chunks se puede anexar cada ejercicio por separado para la compilación final y así se puedan unir todos en uno solo
+-->
+
+## Regresión Lineal Múltiple
+```{r child="Ejercicios/Ejercicio1.Rmd"}
+
+```
+
+\newpage
+
+## Modelos lineales generalizados para datos continuos
+```{r, child = "Ejercicios/Ejercicio2.Rmd"}
+
+```
+
+\newpage
+
+## Modelos lineales generalizados para datos binarios
+```{r, child = "Ejercicios/Ejercicio3.Rmd"}
+
+```
+
+\newpage
+
+## Modelos lineales generalizados para datos de conteo
+
+```{r, child = "Ejercicios/Ejercicio4.Rmd"}
+
+```
+
+\newpage
+
+## Modelos lineales generalizados para datos categóricos
+```{r, child = "Ejercicios/Ejercicio5.Rmd"}
+
+```
+
+
+\newpage
